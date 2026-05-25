@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3D Earth Explorer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000008; overflow: hidden; font-family: 'Courier New', monospace; color: #fff; }
+  #canvas-container { width: 100vw; height: 100vh; }
+
+  /* Controls Panel */
+  #controls {
+    position: fixed; top: 16px; right: 16px; z-index: 10;
+    background: rgba(0,0,10,0.6); backdrop-filter: blur(16px);
+    border: 1px solid rgba(255,255,255,0.1); border-radius: 14px;
+    padding: 16px; width: 220px;
+    box-shadow: 0 0 30px rgba(0,120,255,0.1), 0 8px 32px rgba(0,0,0,0.7);
+  }
+  #controls h2 { font-size: 9px; color: rgba(255,255,255,0.35); letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 12px; }
+  .ctrl-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .ctrl-label { font-size: 11px; color: rgba(255,255,255,0.7); }
+  .toggle { position: relative; width: 36px; height: 20px; cursor: pointer; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider {
+    position: absolute; inset: 0; background: rgba(255,255,255,0.15);
+    border-radius: 20px; transition: background 0.2s;
+  }
+  .toggle-slider::before {
+    content: ''; position: absolute; width: 14px; height: 14px;
+    left: 3px; top: 3px; background: #fff; border-radius: 50%;
+    transition: transform 0.2s;
+  }
+  .toggle input:checked + .toggle-slider { background: #0ea5e9; }
+  .toggle input:checked + .toggle-slider::before { transform: translateX(16px); }
+  .divider { border: none; border-top: 1px solid rgba(255,255,255,0.08); margin: 10px 0; }
+  .speed-row { margin-top: 4px; }
+  .speed-header { display: flex; justify-content: space-between; font-size: 9px; color: rgba(255,255,255,0.35); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 6px; }
+  #speed-val { color: #2dd4bf; }
+  #speed-slider { width: 100%; accent-color: #2dd4bf; cursor: pointer; }
+
+  /* Telemetry Bar */
+  #telemetry-wrap { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10; }
+  #telemetry-handle {
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1);
+    border-bottom: none; border-radius: 12px 12px 0 0; padding: 6px 16px; cursor: grab;
+  }
+  #telemetry-handle .lines { display: flex; flex-direction: column; gap: 3px; }
+  #telemetry-handle .lines span { display: block; height: 2px; background: rgba(255,255,255,0.2); border-radius: 2px; }
+  #telemetry-handle .lines span:nth-child(1) { width: 24px; }
+  #telemetry-handle .lines span:nth-child(2) { width: 16px; }
+  #telemetry-handle .lines span:nth-child(3) { width: 24px; }
+  #telemetry-title { font-size: 9px; color: rgba(255,255,255,0.25); letter-spacing: 0.2em; text-transform: uppercase; }
+  #collapse-btn { background: none; border: none; color: rgba(255,255,255,0.35); cursor: pointer; font-size: 11px; padding: 0 4px; }
+  #collapse-btn:hover { color: #fff; }
+  #telemetry-bar {
+    background: rgba(0,0,10,0.7); backdrop-filter: blur(20px);
+    border: 1px solid rgba(255,255,255,0.1); border-radius: 0 0 12px 12px;
+    padding: 12px 24px; display: flex; gap: 20px; align-items: center;
+    white-space: nowrap; overflow-x: auto;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.8);
+  }
+  .tele-field { display: flex; flex-direction: column; }
+  .tele-label { font-size: 8px; color: rgba(255,255,255,0.35); text-transform: uppercase; letter-spacing: 0.15em; margin-bottom: 4px; }
+  .tele-val { font-size: 13px; font-family: 'Courier New', monospace; }
+  .tele-sep { width: 1px; height: 32px; background: rgba(255,255,255,0.08); flex-shrink: 0; }
+</style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<!-- Controls -->
+<div id="controls">
+  <h2>Display Controls</h2>
+  <div class="ctrl-row">
+    <span class="ctrl-label">Auto-Rotate</span>
+    <label class="toggle"><input type="checkbox" id="tog-rotate" checked><span class="toggle-slider"></span></label>
+  </div>
+  <div class="ctrl-row">
+    <span class="ctrl-label">Grid Lines</span>
+    <label class="toggle"><input type="checkbox" id="tog-grid"><span class="toggle-slider"></span></label>
+  </div>
+  <div class="ctrl-row">
+    <span class="ctrl-label">Country Borders</span>
+    <label class="toggle"><input type="checkbox" id="tog-borders" checked><span class="toggle-slider"></span></label>
+  </div>
+
+  <div class="ctrl-row">
+    <span class="ctrl-label">Imaginary Lines</span>
+    <label class="toggle"><input type="checkbox" id="tog-lines" checked><span class="toggle-slider"></span></label>
+  </div>
+  <div class="ctrl-row">
+    <span class="ctrl-label">Night Side</span>
+    <label class="toggle"><input type="checkbox" id="tog-night" checked><span class="toggle-slider"></span></label>
+  </div>
+  <div class="ctrl-row">
+    <span class="ctrl-label">Atmosphere</span>
+    <label class="toggle"><input type="checkbox" id="tog-atmo" checked><span class="toggle-slider"></span></label>
+  </div>
+  <hr class="divider"/>
+  <div class="speed-row">
+    <div class="speed-header"><span>Rotation Speed</span><span id="speed-val">1.6x</span></div>
+    <input type="range" id="speed-slider" min="0" max="8" step="0.1" value="1.6">
+  </div>
+</div>
+
+<!-- Telemetry Bar -->
+<div id="telemetry-wrap">
+  <div id="telemetry-handle">
+    <div class="lines"><span></span><span></span><span></span></div>
+    <span id="telemetry-title">Telemetry</span>
+    <button id="collapse-btn">▼</button>
+  </div>
+  <div id="telemetry-bar">
+    <div class="tele-field">
+      <span class="tele-label">Center Lat / Lon</span>
+      <span class="tele-val" id="tele-coord" style="color:#60a5fa">0.0000° N / 0.0000° E</span>
+    </div>
+    <div class="tele-sep"></div>
+    <div class="tele-field">
+      <span class="tele-label">Rotation</span>
+      <span class="tele-val" id="tele-rot" style="color:#2dd4bf">0.00°</span>
+    </div>
+    <div class="tele-sep"></div>
+    <div class="tele-field">
+      <span class="tele-label">Local Time</span>
+      <span class="tele-val" id="tele-time" style="color:#ffd700">--:--:--</span>
+    </div>
+    <div class="tele-sep"></div>
+    <div class="tele-field">
+      <span class="tele-label">Axial Tilt</span>
+      <span class="tele-val" style="color:rgba(255,255,255,0.7)">23.5°</span>
+    </div>
+    <div class="tele-sep"></div>
+    <div class="tele-field">
+      <span class="tele-label">Distance</span>
+      <span class="tele-val" id="tele-zoom" style="color:rgba(255,255,255,0.7)">3.00 R⊕</span>
+    </div>
+    <div class="tele-sep"></div>
+    <div class="tele-field">
+      <span class="tele-label">Zone</span>
+      <span class="tele-val" id="tele-zone" style="color:#fb923c">Equatorial</span>
+    </div>
+    <div class="tele-sep"></div>
+    <div class="tele-field">
+      <span class="tele-label">Speed</span>
+      <span class="tele-val" id="tele-speed" style="color:#a78bfa">1.6x</span>
+    </div>
+  </div>
+</div>
+
+<!-- Three.js CDN -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.167.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.167.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const RADIUS = 1;
+const TILT = 23.5 * Math.PI / 180;
+
+// ── Scene ──────────────────────────────────────────────
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.01, 1000);
+camera.position.set(0, 0, 3);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x000008);
+document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enablePan = false;
+controls.minDistance = 1.2;
+controls.maxDistance = 10;
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.rotateSpeed = 0.6;
+controls.zoomSpeed = 0.8;
+
+// ── Lighting ───────────────────────────────────────────
+scene.add(new THREE.AmbientLight(0xffffff, 0.15));
+const sun = new THREE.DirectionalLight(0xffffee, 1.6);
+sun.position.set(5, 3, 5);
+scene.add(sun);
+
+// ── Stars (3 layers) ──────────────────────────────────
+function makeStars(count, radius, size) {
+  const geo = new THREE.BufferGeometry();
+  const pos = [];
+  for (let i = 0; i < count; i++) {
+    const u = Math.random(), v = Math.random();
+    const theta = 2 * Math.PI * u;
+    const phi = Math.acos(2 * v - 1);
+    const r = radius * (0.85 + Math.random() * 0.15);
+    pos.push(r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta));
+  }
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size, sizeAttenuation: false, transparent: true, opacity: 0.85 }));
+}
+scene.add(makeStars(12000, 300, 0.6));
+scene.add(makeStars(3000, 120, 1.0));
+scene.add(makeStars(800, 60, 1.6));
+
+// ── Earth group ────────────────────────────────────────
+const earthGroup = new THREE.Group();
+earthGroup.rotation.x = TILT;
+scene.add(earthGroup);
+
+const rotGroup = new THREE.Group();
+earthGroup.add(rotGroup);
+
+// ── Textures ──────────────────────────────────────────
+const loader = new THREE.TextureLoader();
+const BASE = 'https://unpkg.com/three-globe/example/img/';
+const [dayTex, bumpTex, specTex, nightTex] = await Promise.all([
+  loader.loadAsync(BASE + 'earth-blue-marble.jpg'),
+  loader.loadAsync(BASE + 'earth-topology.png'),
+  loader.loadAsync(BASE + 'earth-water.png'),
+  loader.loadAsync(BASE + 'earth-night.jpg'),
+]);
+
+// ── Earth sphere ──────────────────────────────────────
+const earthMat = new THREE.MeshPhongMaterial({
+  map: dayTex, bumpMap: bumpTex, bumpScale: 0.05,
+  specularMap: specTex, specular: new THREE.Color('grey'),
+});
+const earthMesh = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 128, 128), earthMat);
+rotGroup.add(earthMesh);
+
+// Night side overlay
+const nightMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(RADIUS * 1.0001, 128, 128),
+  new THREE.MeshBasicMaterial({ map: nightTex, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.6 })
+);
+rotGroup.add(nightMesh);
+
+// Atmosphere
+const atmoMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(RADIUS * 1.025, 64, 64),
+  new THREE.MeshPhongMaterial({ color: 0x4ca6ff, transparent: true, opacity: 0.12, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false })
+);
+rotGroup.add(atmoMesh);
+
+// ── Helper: lat/lon → Vector3 ─────────────────────────
+function ll2v3(lat, lon, r = RADIUS) {
+  const phi = (90 - lat) * Math.PI / 180;
+  const theta = (lon + 180) * Math.PI / 180;
+  return new THREE.Vector3(
+    -r * Math.sin(phi) * Math.cos(theta),
+     r * Math.cos(phi),
+     r * Math.sin(phi) * Math.sin(theta)
+  );
+}
+
+// ── Line builder ─────────────────────────────────────
+function makeLine(points, color, opacity = 1) {
+  const geo = new THREE.BufferGeometry().setFromPoints(points);
+  const mat = new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity });
+  return new THREE.Line(geo, mat);
+}
+
+// ── Imaginary Lines ───────────────────────────────────
+const imagGroup = new THREE.Group();
+rotGroup.add(imagGroup);
+
+function latCircle(lat, color, r = RADIUS * 1.002) {
+  const pts = [];
+  for (let lon = -180; lon <= 180; lon += 2) pts.push(ll2v3(lat, lon, r));
+  return makeLine(pts, color);
+}
+function lonCircle(lon, color, r = RADIUS * 1.002) {
+  const pts = [];
+  for (let lat = -90; lat <= 90; lat += 2) pts.push(ll2v3(lat, lon, r));
+  return makeLine(pts, color);
+}
+
+imagGroup.add(latCircle(0, 0xffd700));      // Equator
+imagGroup.add(latCircle(23.5, 0xff8c00));   // Tropic of Cancer
+imagGroup.add(latCircle(-23.5, 0xff8c00));  // Tropic of Capricorn
+imagGroup.add(latCircle(66.5, 0x00bfff));   // Arctic
+imagGroup.add(latCircle(-66.5, 0x00bfff));  // Antarctic
+imagGroup.add(lonCircle(0, 0x32cd32));      // Prime Meridian
+
+// ── Grid Lines ────────────────────────────────────────
+const gridGroup = new THREE.Group();
+rotGroup.add(gridGroup);
+gridGroup.visible = false;
+
+for (let lat = -60; lat <= 60; lat += 30) {
+  const pts = [];
+  for (let lon = -180; lon <= 180; lon += 3) pts.push(ll2v3(lat, lon, RADIUS * 1.002));
+  gridGroup.add(makeLine(pts, 0xffffff, 0.12));
+}
+for (let lon = -180; lon < 180; lon += 30) {
+  const pts = [];
+  for (let lat = -90; lat <= 90; lat += 3) pts.push(ll2v3(lat, lon, RADIUS * 1.002));
+  gridGroup.add(makeLine(pts, 0xffffff, 0.12));
+}
+
+// ── Country Borders + Names via GeoJSON ───────────────
+const borderGroup = new THREE.Group();
+rotGroup.add(borderGroup);
+
+
+const geoData = await fetch('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson').then(r => r.json());
+
+geoData.features.forEach(feat => {
+  if (!feat.geometry) return;
+  const name = feat.properties?.NAME || feat.properties?.ADMIN || '';
+  const type = feat.geometry.type;
+  const coords = feat.geometry.coordinates;
+  let sumLat = 0, sumLon = 0, cnt = 0;
+
+  const addRing = ring => {
+    const pts = ring.map(([lng, lat]) => ll2v3(lat, lng, RADIUS * 1.001));
+    borderGroup.add(makeLine(pts, 0xffffff, 0.35));
+    ring.forEach(([lng, lat]) => { sumLat += lat; sumLon += lng; cnt++; });
+  };
+
+  if (type === 'Polygon') coords.forEach(addRing);
+  else if (type === 'MultiPolygon') coords.forEach(p => p.forEach(addRing));
+
+});
+
+// ── Imaginary line DOM labels ─────────────────────────
+const domLabels = [
+  { lat: 0,    lon: 0,  text: 'Equator',            color: '#ffd700' },
+  { lat: 23.5, lon: 0,  text: 'Tropic of Cancer',   color: '#ff8c00' },
+  { lat:-23.5, lon: 0,  text: 'Tropic of Capricorn',color: '#ff8c00' },
+  { lat: 66.5, lon: 0,  text: 'Arctic Circle',      color: '#00bfff' },
+  { lat:-66.5, lon: 0,  text: 'Antarctic Circle',   color: '#00bfff' },
+  { lat: 0,    lon: 90, text: 'Prime Meridian',     color: '#32cd32' },
+];
+const imagLabels = domLabels.map(d => {
+  const el = document.createElement('div');
+  el.textContent = d.text;
+  el.style.cssText = `position:absolute;font-size:9px;font-family:Courier New,monospace;color:${d.color};background:rgba(0,0,0,0.55);padding:1px 6px;border-radius:3px;border:1px solid rgba(255,255,255,0.1);pointer-events:none;white-space:nowrap;`;
+  document.body.appendChild(el);
+  return { el, lat: d.lat, lon: d.lon };
+});
+
+// ── Controls wiring ───────────────────────────────────
+let rotSpeed = 0.08;
+let autoRotate = true, lastInteract = Date.now(), isDragging = false;
+
+document.getElementById('tog-rotate').onchange = e => { autoRotate = e.target.checked; };
+document.getElementById('tog-grid').onchange = e => { gridGroup.visible = e.target.checked; };
+document.getElementById('tog-borders').onchange = e => { borderGroup.visible = e.target.checked; };
+document.getElementById('tog-lines').onchange = e => {
+  imagGroup.visible = e.target.checked;
+  imagLabels.forEach(l => l.el.style.display = e.target.checked ? '' : 'none');
+};
+document.getElementById('tog-night').onchange = e => { nightMesh.visible = e.target.checked; };
+document.getElementById('tog-atmo').onchange = e => { atmoMesh.visible = e.target.checked; };
+
+const speedSlider = document.getElementById('speed-slider');
+speedSlider.oninput = () => {
+  const v = parseFloat(speedSlider.value);
+  rotSpeed = v * 0.05;
+  document.getElementById('speed-val').textContent = v.toFixed(1) + 'x';
+  document.getElementById('tele-speed').textContent = v.toFixed(1) + 'x';
+};
+
+window.addEventListener('pointerdown', () => { lastInteract = Date.now(); isDragging = true; });
+window.addEventListener('pointerup', () => { isDragging = false; });
+window.addEventListener('wheel', () => { lastInteract = Date.now(); });
+
+// ── Draggable telemetry bar ───────────────────────────
+const wrap = document.getElementById('telemetry-wrap');
+const handle = document.getElementById('telemetry-handle');
+let draggingBar = false, barOff = { x: 0, y: 0 };
+
+handle.addEventListener('mousedown', e => {
+  draggingBar = true;
+  const rect = wrap.getBoundingClientRect();
+  barOff = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  wrap.style.transform = 'none';
+  wrap.style.left = rect.left + 'px';
+  wrap.style.bottom = 'auto';
+  wrap.style.top = rect.top + 'px';
+  e.preventDefault();
+});
+window.addEventListener('mousemove', e => {
+  if (!draggingBar) return;
+  wrap.style.left = (e.clientX - barOff.x) + 'px';
+  wrap.style.top  = (e.clientY - barOff.y) + 'px';
+});
+window.addEventListener('mouseup', () => { draggingBar = false; });
+
+let barCollapsed = false;
+const bar = document.getElementById('telemetry-bar');
+document.getElementById('collapse-btn').onclick = () => {
+  barCollapsed = !barCollapsed;
+  bar.style.display = barCollapsed ? 'none' : 'flex';
+  document.getElementById('collapse-btn').textContent = barCollapsed ? '▲' : '▼';
+};
+
+// ── Raycaster for center coords ───────────────────────
+const raycaster = new THREE.Raycaster();
+
+// ── Label projection helper ───────────────────────────
+function project3D(lat, lon, r) {
+  // Convert lat/lon in rotGroup space to screen
+  const local = ll2v3(lat, lon, r);
+  // Apply rotGroup rotation
+  const world = local.clone().applyEuler(rotGroup.rotation);
+  // Apply earthGroup rotation (tilt)
+  world.applyEuler(earthGroup.rotation);
+  world.project(camera);
+  const x = (world.x * 0.5 + 0.5) * innerWidth;
+  const y = (-world.y * 0.5 + 0.5) * innerHeight;
+  return { x, y, behind: world.z > 1 };
+}
+
+// ── Resize ────────────────────────────────────────────
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ── Animation loop ────────────────────────────────────
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const delta = clock.getDelta();
+
+  if (autoRotate && !isDragging && Date.now() - lastInteract > 2000) {
+    rotGroup.rotation.y += delta * rotSpeed;
+  }
+
+  controls.update();
+
+  // Telemetry: rotation
+  let rotDeg = (rotGroup.rotation.y % (Math.PI * 2)) * 180 / Math.PI;
+  if (rotDeg < 0) rotDeg += 360;
+  document.getElementById('tele-rot').textContent = rotDeg.toFixed(2) + '°';
+  document.getElementById('tele-zoom').textContent = camera.position.length().toFixed(2) + ' R⊕';
+
+  // Raycast center
+  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const hits = raycaster.intersectObject(earthMesh);
+  if (hits.length > 0) {
+    const local = rotGroup.worldToLocal(hits[0].point.clone());
+    const lat = Math.asin(Math.max(-1, Math.min(1, local.y / RADIUS))) * 180 / Math.PI;
+    const lon = Math.atan2(local.z, -local.x) * 180 / Math.PI - 180;
+    const lon2 = lon < -180 ? lon + 360 : lon;
+    document.getElementById('tele-coord').textContent =
+      Math.abs(lat).toFixed(4) + '° ' + (lat >= 0 ? 'N' : 'S') + ' / ' +
+      Math.abs(lon2).toFixed(4) + '° ' + (lon2 >= 0 ? 'E' : 'W');
+
+    const now = new Date();
+    const utc = now.getTime() + now.getTimezoneOffset() * 60000;
+    const lt = new Date(utc + (lon2 / 15) * 3600000);
+    document.getElementById('tele-time').textContent = lt.toLocaleTimeString('en-US', { hour12: false });
+
+    const a = Math.abs(lat);
+    document.getElementById('tele-zone').textContent =
+      a < 10 ? 'Equatorial' : a < 23.5 ? 'Tropics' : a < 66.5 ? 'Temperate' : 'Polar';
+  }
+
+  // Imaginary line label positions
+  imagLabels.forEach(({ el, lat, lon }) => {
+    const { x, y, behind } = project3D(lat, lon, RADIUS * 1.05);
+    el.style.display = (behind || !document.getElementById('tog-lines').checked) ? 'none' : 'block';
+    el.style.left = x + 'px';
+    el.style.top  = y + 'px';
+    el.style.transform = 'translate(-50%,-50%)';
+  });
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
